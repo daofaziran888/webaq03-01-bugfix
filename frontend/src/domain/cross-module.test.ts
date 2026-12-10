@@ -210,6 +210,59 @@ describe('空白实验检查 (checkBlankExceedance)', () => {
     const ok = checks.filter((c) => c.triggerRowId === 1) // 0.005
     expect(ok.length).toBe(0)
   })
+
+  it('检测指标与方法编号精确匹配：CL-1 不牵连 CL-10 的分析', () => {
+    seedModule('blank', [
+      makeRow({ id: 1, status: '已确认', '空白编号': 'BL-1', '检测指标': 'CL-1', '空白值': '0.016' }),
+    ])
+    seedModule('analysis', [
+      makeRow({ id: 1, status: '已确认', abnormal: false, '样品编号': 'S-1', '检测值': '0.08', '方法编号': 'CL-1', '登记编号': 'ANA-1' }),
+      makeRow({ id: 2, status: '已确认', abnormal: true, '样品编号': 'S-1', '检测值': '0.15', '方法编号': 'CL-10', '登记编号': 'ANA-2' }),
+    ])
+    const checks = checkBlankExceedance()
+    expect(checks).toHaveLength(1)
+    expect(checks[0].affectedRowIds).toEqual([1])
+    expect(checks[0].affectedRowIds).not.toContain(2)
+  })
+
+  it('草稿状态分析不在空白超标影响范围内', () => {
+    seedModule('blank', [
+      makeRow({ id: 1, status: '已确认', '空白编号': 'BL-1', '检测指标': 'CL-1', '空白值': '0.016' }),
+    ])
+    seedModule('analysis', [
+      makeRow({ id: 9, status: '草稿', '样品编号': 'S-9', '检测值': '0.1', '方法编号': 'CL-1', '登记编号': 'ANA-DRAFT' }),
+    ])
+    expect(checkBlankExceedance()[0].affectedRowIds).toEqual([])
+  })
+
+  it('通用标记跳过空白超标检查（空白办理走专用重测域，避免错方法标记）', () => {
+    seedModule('blank', [
+      makeRow({ id: 1, status: '已确认', '空白编号': 'BL-1', '检测指标': 'CL-1', '空白值': '0.016' }),
+    ])
+    seedModule('analysis', [
+      makeRow({ id: 1, status: '已确认', abnormal: false, '样品编号': 'S-1', '检测值': '0.08', '方法编号': 'CL-1', '登记编号': 'ANA-1' }),
+    ])
+    const stale = checkBlankExceedance()
+    const markResult = applyCrossModuleMark({ checks: stale, moduleSummary: { blank: { total: 1, failed: 1 } }, hasFailed: true })
+    expect(markResult.marked).toBe(0)
+  })
+
+  it('通用标记在触发源撤回后不再标记（旧页面结果按实时数据重算）', () => {
+    seedModule('curve', [
+      makeRow({ id: 7, status: '已确认', '曲线编号': 'C-STALE', '相关系数': '0.980', '截距值': '0.10' }),
+    ])
+    seedModule('analysis', [
+      makeRow({ id: 1, status: '已确认', abnormal: false, '样品编号': 'S-1', '检测值': '0.08', '方法编号': 'CL-1', '登记编号': 'ANA-1' }),
+    ])
+    const stale = checkCurveCoefficient()
+    expect(stale.length).toBe(1)
+    // 他页把曲线整改/撤回后，旧检查结果不得再产生标记
+    seedModule('curve', [
+      makeRow({ id: 7, status: '已撤回', '曲线编号': 'C-STALE', '相关系数': '0.980', '截距值': '0.10' }),
+    ])
+    const markResult = applyCrossModuleMark({ checks: stale, moduleSummary: { curve: { total: 1, failed: 1 } }, hasFailed: true })
+    expect(markResult.byModule['analysis'] ?? 0).toBe(0)
+  })
 })
 
 describe('标准溶液过期检查 (checkSolutionExpiry)', () => {

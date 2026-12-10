@@ -29,6 +29,26 @@ function readStorage(): Record<string, EntryRow[]> {
 
 let cache: Record<string, EntryRow[]> | null = null
 
+// 跨标签页变更订阅：另一个标签页写入 localStorage（含独立键的重测事项）后，
+// 本页组件要能感知并重新读取，避免拿着旧页面状态继续办理。
+const storageListeners = new Set<() => void>()
+
+export function onStorageChange(listener: () => void): () => void {
+  storageListeners.add(listener)
+  return () => storageListeners.delete(listener)
+}
+
+// 另一个标签页写入 localStorage 后，本页的内存缓存立即作废，
+// 避免拿着旧页面状态继续办理（例如空白已在他页撤回、本页仍当有效依据）。
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    if (!event.key || event.key.startsWith('lab-analysis-desk:')) {
+      cache = null
+      storageListeners.forEach((listener) => listener())
+    }
+  })
+}
+
 export function allRows(): Record<string, EntryRow[]> {
   if (cache === null) {
     cache = readStorage()
@@ -46,6 +66,11 @@ export function saveRows(key: string, rows: EntryRow[]): void {
   if (typeof window !== 'undefined' && window.localStorage) {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
   }
+}
+
+/** 丢弃内存缓存，下次读取直接从 localStorage 取最新落盘结果。 */
+export function invalidateCache(): void {
+  cache = null
 }
 
 export function resetRows(key: string): EntryRow[] {

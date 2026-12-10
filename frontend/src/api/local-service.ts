@@ -1,7 +1,8 @@
 import { MODULE_BY_KEY } from '@/data/modules'
-import { allRows, listRows, resetRows, saveRows } from '@/data/local-store'
+import { allRows, invalidateCache, listRows, resetRows, saveRows } from '@/data/local-store'
 import type { ActionResult, EntryRow, ModuleMeta, OverviewResult, PageResult } from '@/data/types'
 import { domainFor } from '@/domain'
+import { reconcileBlankMarks, syncRetestItems } from '@/domain/blank-retest'
 
 // 会写进数据的「往回走」动作：命中就把这条记录标成异常态，看板上能一眼看出来。
 const NEGATIVE_ACTIONS = ['撤回', '撤销', '作废', '拒绝', '驳回', '停用', '忽略', '下线', '回滚']
@@ -35,7 +36,10 @@ export function createEntry(key: string, values: Record<string, string>): Action
   if (missing.length) {
     return { ok: false, message: `缺少必填字段：${missing.join('、')}` }
   }
-  const rows = listRows(key)
+  const rows = (() => {
+    invalidateCache()
+    return listRows(key)
+  })()
   const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
   const entry: EntryRow = {
     id,
@@ -54,6 +58,9 @@ export function runAction(key: string, id: number, action: string): ActionResult
   if (!target) {
     return { ok: false, message: `${meta.entity}没有登记「${action}」这个动作` }
   }
+  // 动作写回前强制重读最新落盘数据：另一标签页可能已改动同模块记录，
+  // 用本页内存缓存里的旧行整表写回会覆盖他页的办理结果（含撤回状态）。
+  invalidateCache()
   const rows = listRows(key)
   const index = rows.findIndex((row) => Number(row.id) === id)
   if (index < 0) {
@@ -76,6 +83,15 @@ export function runAction(key: string, id: number, action: string): ActionResult
   const next = [...rows]
   next[index] = updated
   saveRows(key, next)
+
+  // 空白实验撤回后：收敛重测事项（失效依据摘除、无依据待办撤销、已确认事项保留），
+  // 并清掉本域在分析记录上留下的残留异常标记；其他独立空白依据的事项与标记不动。
+  if (key === 'blank' && target === '已撤回') {
+    invalidateCache()
+    syncRetestItems()
+    reconcileBlankMarks()
+  }
+
   return { ok: true, message: `${meta.entity}已${action}，当前状态「${target}」` }
 }
 

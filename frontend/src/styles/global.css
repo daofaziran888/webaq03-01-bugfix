@@ -253,3 +253,26 @@ h2 {
 }
 .status-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
 .legend-item { background: #eef2f7; border-radius: 999px; padding: 2px 10px; }
+/* 跨模块面板：置于页首，内容区限高内滚，保证检查入口（含空白检查）始终在首屏可点 */
+.cross-panel { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 16px; }
+.cross-panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; }
+.cross-panel-head h3 { margin: 0; font-size: 16px; }
+.cross-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cross-check-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.cross-check-btn { min-height: 32px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: #f6f8fb; font-size: 13px; }
+.cross-result-area { max-height: 38vh; overflow: auto; border-top: 1px solid var(--border); padding-top: 10px; }
+.cross-result-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
+.cross-status-badge { border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.cross-status-badge.failed { background: #fee4e2; color: #b42318; }
+.cross-status-badge.ok { background: #dcfae6; color: #175849; }
+.cross-module-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.cross-module-card { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.cross-module-card.has-fail { border-color: #b42318; }
+.cross-check-detail-list { display: flex; flex-direction: column; gap: 8px; }
+.cross-check-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.cross-check-item.check-fail { border-left: 4px solid #b42318; }
+.cross-check-item.check-pass { border-left: 4px solid #175849; }
+.check-item-head { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+.check-type-badge { background: #eef2f7; border-radius: 6px; padding: 1px 8px; }
+.check-summary { margin: 6px 0 2px; font-size: 13px; }
+.check-detail, .check-meta { margin: 2px 0; font-size: 12px; color: var(--muted); }

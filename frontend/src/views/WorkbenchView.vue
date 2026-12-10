@@ -15,6 +15,93 @@
       </div>
     </header>
 
+    <!-- 跨模块检查放在页首：分析区记录再多，空白检查入口也在页首一屏内，可直接点击 -->
+    <section class="cross-panel" data-testid="cross-panel">
+      <header class="cross-panel-head">
+        <h3>跨模块数据流分析</h3>
+        <div class="cross-actions">
+          <button class="btn primary" data-testid="cross-run-all" @click="runAllCrossChecks">
+            执行全部检查
+          </button>
+          <button
+            class="btn"
+            data-testid="cross-apply-mark"
+            :disabled="!crossResult || !crossResult.hasFailed"
+            @click="applyCrossMark"
+          >
+            标记受影响记录
+          </button>
+          <button class="btn ghost" data-testid="cross-clear" @click="clearCrossResult">
+            清除结果
+          </button>
+        </div>
+      </header>
+
+      <div class="cross-check-list">
+        <button
+          v-for="action in crossActions"
+          :key="action.key"
+          class="link cross-check-btn"
+          :data-testid="`cross-action-${action.key}`"
+          @click="runSingleCrossCheck(action)"
+        >
+          {{ action.label }}
+        </button>
+      </div>
+
+      <div v-if="crossResult" class="cross-result-area">
+        <div class="cross-result-head">
+          <span v-if="crossResult.hasFailed" class="cross-status-badge failed">
+            异常：{{ crossResult.checks.filter(c => !c.ok).length }} 项
+          </span>
+          <span v-else class="cross-status-badge ok">全部通过</span>
+          <span class="cross-mark-summary" v-if="crossMarkResult.marked > 0">
+            已标记 {{ crossMarkResult.marked }} 条受影响的记录
+          </span>
+        </div>
+
+        <div class="cross-module-grid">
+          <article
+            v-for="(info, modKey) in crossResult.moduleSummary"
+            :key="modKey"
+            class="cross-module-card"
+            :class="{ 'has-fail': info.failed > 0 }"
+          >
+            <span class="cross-module-key">{{ modKey }}</span>
+            <span class="cross-module-stat">{{ info.failed }}/{{ info.total }} 项异常</span>
+          </article>
+        </div>
+
+        <div v-if="crossResult.checks.length" class="cross-check-detail-list">
+          <article
+            v-for="check in crossResult.checks"
+            :key="check.id"
+            class="cross-check-item"
+            :class="{ 'check-fail': !check.ok, 'check-pass': check.ok }"
+          >
+            <header class="check-item-head">
+              <span class="check-type-badge" :class="check.type">{{ check.type }}</span>
+              <span class="check-trigger">{{ check.triggerModule }} → {{ check.targetModule }}</span>
+              <span class="check-status">{{ check.ok ? '通过' : '异常' }}</span>
+            </header>
+            <p class="check-summary">{{ check.summary }}</p>
+            <p class="check-detail" v-if="!check.ok">{{ check.detail }}</p>
+            <p class="check-meta" v-if="check.affectedRowIds.length">
+              影响 {{ check.affectedRowIds.length }} 条 {{ check.targetModule }} 记录
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 空白超标重测办理：实验员在分析/空白工作台提交，复核员在结果复核页领取与交回 -->
+    <BlankRetestPanel
+      v-if="meta.key === 'analysis' || meta.key === 'blank'"
+      key="blank-retest-workbench"
+      mode="workbench"
+    />
+    <BlankRetestPanel v-else-if="meta.key === 'review'" key="blank-retest-review" mode="review" />
+
     <div class="stat-row">
       <article v-for="item in stats" :key="item.label" class="stat-card">
         <span class="stat-label">{{ item.label }}</span>
@@ -90,85 +177,6 @@
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
-
-    <!-- 跨模块数据流面板 -->
-    <section class="cross-panel" data-testid="cross-panel">
-      <header class="cross-panel-head">
-        <h3>跨模块数据流分析</h3>
-        <div class="cross-actions">
-          <button class="btn primary" data-testid="cross-run-all" @click="runAllCrossChecks">
-            执行全部检查
-          </button>
-          <button
-            class="btn"
-            data-testid="cross-apply-mark"
-            :disabled="!crossResult || !crossResult.hasFailed"
-            @click="applyCrossMark"
-          >
-            标记受影响记录
-          </button>
-          <button class="btn ghost" data-testid="cross-clear" @click="clearCrossResult">
-            清除结果
-          </button>
-        </div>
-      </header>
-
-      <div class="cross-check-list">
-        <button
-          v-for="action in crossActions"
-          :key="action.label"
-          class="link cross-check-btn"
-          data-testid="cross-action-btn"
-          @click="runSingleCrossCheck(action)"
-        >
-          {{ action.label }}
-        </button>
-      </div>
-
-      <div v-if="crossResult" class="cross-result-area">
-        <div class="cross-result-head">
-          <span v-if="crossResult.hasFailed" class="cross-status-badge failed">
-            异常：{{ crossResult.checks.filter(c => !c.ok).length }} 项
-          </span>
-          <span v-else class="cross-status-badge ok">全部通过</span>
-          <span class="cross-mark-summary" v-if="crossMarkResult.marked > 0">
-            已标记 {{ crossMarkResult.marked }} 条受影响的记录
-          </span>
-        </div>
-
-        <div class="cross-module-grid">
-          <article
-            v-for="(info, modKey) in crossResult.moduleSummary"
-            :key="modKey"
-            class="cross-module-card"
-            :class="{ 'has-fail': info.failed > 0 }"
-          >
-            <span class="cross-module-key">{{ modKey }}</span>
-            <span class="cross-module-stat">{{ info.failed }}/{{ info.total }} 项异常</span>
-          </article>
-        </div>
-
-        <div v-if="crossResult.checks.length" class="cross-check-detail-list">
-          <article
-            v-for="check in crossResult.checks"
-            :key="check.id"
-            class="cross-check-item"
-            :class="{ 'check-fail': !check.ok, 'check-pass': check.ok }"
-          >
-            <header class="check-item-head">
-              <span class="check-type-badge" :class="check.type">{{ check.type }}</span>
-              <span class="check-trigger">{{ check.triggerModule }} → {{ check.targetModule }}</span>
-              <span class="check-status">{{ check.ok ? '通过' : '异常' }}</span>
-            </header>
-            <p class="check-summary">{{ check.summary }}</p>
-            <p class="check-detail" v-if="!check.ok">{{ check.detail }}</p>
-            <p class="check-meta" v-if="check.affectedRowIds.length">
-              影响 {{ check.affectedRowIds.length }} 条 {{ check.targetModule }} 记录
-            </p>
-          </article>
-        </div>
-      </div>
-    </section>
   </section>
 </template>
 
@@ -190,6 +198,7 @@ import {
   getCrossFlowActions,
   runAllChecks,
 } from '@/domain/cross-module'
+import BlankRetestPanel from './BlankRetestPanel.vue'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)

@@ -7,7 +7,7 @@
  * - 超标触发复核/重测/移交等业务闭环
  */
 
-import { allRows, listRows, saveRows } from '@/data/local-store'
+import { listRows, saveRows } from '@/data/local-store'
 import type { EntryRow } from '@/data/types'
 
 // =====================================================
@@ -44,6 +44,8 @@ export interface CrossFlowResult {
 }
 
 export interface CrossFlowAction {
+  /** 动作唯一键，供页面定位按钮（例如空白检查直达入口） */
+  key: string
   /** 动作名称 */
   label: string
   /** 触发跨模块操作 */
@@ -249,23 +251,27 @@ export function checkReagentExpiry(): CrossFlowCheck[] {
 }
 
 /**
- * 6. 空白实验空白值超标影响同批次分析记录
- * blank 空白值 > 0.01 时影响同检测指标的 analysis 记录
+ * 6. 空白实验空白值超标影响同方法分析记录
+ * blank 空白值 > 0.01 时影响同检测指标（方法编号）的 analysis 记录
+ *
+ * 匹配规则：空白的「检测指标」与分析的「方法编号」精确相等。
+ * CL-1 与 CL-10 是两个不同的检测方法，模糊包含会让 CL-1 的超标
+ * 错误牵连 CL-10 的分析记录（例如 ANA-2 被误标异常）。
+ * 只有「已确认」的分析记录才在影响范围内。
  */
 export function checkBlankExceedance(): CrossFlowCheck[] {
   const checks: CrossFlowCheck[] = []
   const blanks = listRows('blank').filter((r) => r.status === '已确认')
-  const analyses = listRows('analysis')
+  const analyses = listRows('analysis').filter((r) => r.status === '已确认')
 
   for (const b of blanks) {
     const blankValue = parseNum(String(b['空白值'] ?? ''))
     if (isNaN(blankValue) || blankValue <= 0.01) continue
 
-    const indicator = String(b['检测指标'] ?? '')
+    const indicator = String(b['检测指标'] ?? '').trim()
     const affected = analyses.filter((a) => {
-      // 空白的"检测指标"对分析记录的"方法编号"做模糊匹配
-      const methodNo = String(a['方法编号'] ?? '')
-      return methodNo.includes(indicator) || indicator.includes(methodNo) || methodNo === indicator
+      const methodNo = String(a['方法编号'] ?? '').trim()
+      return methodNo === indicator
     })
 
     checks.push({
@@ -274,7 +280,7 @@ export function checkBlankExceedance(): CrossFlowCheck[] {
       targetModule: 'analysis',
       type: '超标警告',
       summary: `空白实验 ${b['空白编号']} 空白值 ${blankValue} 超标`,
-      detail: `空白实验 ${b['空白编号']}（检测指标 ${indicator}）空白值 ${blankValue} 超过 0.01 限值，影响 ${affected.length} 条分析记录。`,
+      detail: `空白实验 ${b['空白编号']}（检测指标 ${indicator}）空白值 ${blankValue} 超过 0.01 限值，影响 ${affected.length} 条采用 ${indicator} 方法的已确认分析记录。`,
       ok: false,
       triggerRowId: Number(b.id),
       affectedRowIds: affected.map((a) => Number(a.id)),
@@ -452,42 +458,52 @@ export function runAllChecks(): CrossFlowResult {
 export function getCrossFlowActions(): CrossFlowAction[] {
   return [
     {
+      key: 'sample',
       label: '检查样品-项目-分析关联',
       execute: () => runSpecificChecks(['sample']),
     },
     {
+      key: 'curve',
       label: '检查标准曲线系数',
       execute: () => runSpecificChecks(['curve']),
     },
     {
+      key: 'qc',
       label: '检查质控样偏离',
       execute: () => runSpecificChecks(['qc']),
     },
     {
+      key: 'parallel',
       label: '检查平行样偏差',
       execute: () => runSpecificChecks(['parallel']),
     },
     {
+      key: 'reagent',
       label: '检查试剂有效期',
       execute: () => runSpecificChecks(['reagent']),
     },
     {
+      key: 'blank',
       label: '检查空白实验空白值',
       execute: () => runSpecificChecks(['blank']),
     },
     {
+      key: 'solution',
       label: '检查标准溶液浓度有效期',
       execute: () => runSpecificChecks(['solution']),
     },
     {
+      key: 'room',
       label: '检查温湿度异常',
       execute: () => runSpecificChecks(['room']),
     },
     {
+      key: 'instrument',
       label: '检查仪器检定状态',
       execute: () => runSpecificChecks(['instrument']),
     },
     {
+      key: 'waste',
       label: '检查废液累积量',
       execute: () => runSpecificChecks(['waste']),
     },
@@ -525,15 +541,26 @@ function runSpecificChecks(modules: string[]): CrossFlowResult {
 /**
  * 应用跨模块修正：标记受影响的 records 为 abnormal=true
  * 模拟真实业务中跨模块触发的异常标记动作
+ *
+ * 两个防护：
+ * 1. 结果可能来自旧页面，标记前按当前落盘数据重新计算一遍，
+ *    已撤回/已达标的触发源不再标记任何记录；
+ * 2. 空白超标（blank → analysis）走 blank-retest 专用办理域，
+ *    不能在通用标记里按模糊结果错标别的方法（CL-1 牵连 CL-10）。
  */
 export function applyCrossModuleMark(result: CrossFlowResult): { marked: number; byModule: Record<string, number> } {
-  const all = allRows()
-  const affectedIds = new Map<string, Set<number>>() // key -> Set<id>
+  const live = runAllChecks()
+  const liveById = new Map(live.checks.map((check) => [check.id, check]))
 
+  const affectedIds = new Map<string, Set<number>>() // key -> Set<id>
   for (const c of result.checks) {
     if (c.ok) continue
-    for (const id of c.affectedRowIds) {
-      const key = c.targetModule
+    if (c.triggerModule === 'blank') continue
+    const fresh = liveById.get(c.id)
+    // 触发源在他页已撤回或整改达标：旧结果不再产生标记。
+    if (!fresh || fresh.ok) continue
+    for (const id of fresh.affectedRowIds) {
+      const key = fresh.targetModule
       if (!affectedIds.has(key)) affectedIds.set(key, new Set())
       affectedIds.get(key)!.add(id)
     }
